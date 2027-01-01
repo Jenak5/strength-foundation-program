@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Training">
-<meta name="description" content="Tuesday strength, Thursday intervals, hip flow, and an easy weekend hike.">
+<meta name="description" content="75 Day Faithful: daily walk and protein, weekday training, Saturday and Sunday rest.">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -132,7 +132,13 @@
   .session-old b { display: block; }
   .session-old p { color: var(--soft); font-size: 15px; }
   .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-  .fine { color: var(--faint); font-size: 13px; }
+  .fine { color: var(--faint); font-size: 13px; margin-top: 8px; }
+  .checkoff { width: 100%; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin: 8px 0; min-height: 64px; }
+  .checkoff strong { display: block; font-size: 17px; }
+  .checkoff span { color: var(--soft); font-size: 14px; }
+  .checkoff.on { background: var(--sage-soft); border-color: var(--sage); }
+  .limits p { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  h2 { margin-bottom: 6px; }
   .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; background: rgba(255, 253, 248, 0.94); backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0); }
   .nav button { flex: 1; min-height: 64px; color: var(--faint); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
   .nav button.on { color: var(--pine); }
@@ -165,6 +171,6 @@
 <script>
 try { localStorage.removeItem('sfp-passcode'); } catch (e) {}
 </script>
-<script type="module" src="/app.js?v=4"></script>
+<script type="module" src="/app.js?v=5"></script>
 </body>
 </html>
