@@ -2,196 +2,131 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blankState,
-  checkinPoints,
   chicagoNow,
-  currentStreak,
-  earliestWeek,
-  emptyExerciseLog,
-  isSessionDone,
-  loadPoints,
   mergeState,
-  migrateLegacy,
-  plannedDate,
-  sameContent,
+  planForDate,
+  programDayNumber,
   sanitizeState,
   sessionExercises,
   shiftWeek,
   shiftWithinBounds,
-  suggestSlot,
   weekBounds,
   weekKey,
-  weekStatus,
 } from '../lib/model.js';
 
-const TODAY = new Date(2026, 10, 1, 15, 0, 0); // Sunday Nov 1, 2026
-
 test('Chicago Sunday evening stays Sunday, not Monday UTC', () => {
-  // 2026-11-02 03:00 UTC is Sunday Nov 1, 9:00pm in Chicago (CST, UTC-6).
   const evening = chicagoNow(new Date('2026-11-02T03:00:00.000Z'));
   assert.equal(evening.iso, '2026-11-01');
   assert.equal(evening.hour, 21);
-  assert.equal(suggestSlot(evening.date), 'H');
   assert.equal(weekKey(evening.date), '2026-10-26');
 
-  // Two hours later it is Monday morning in Chicago.
   const monday = chicagoNow(new Date('2026-11-02T06:30:00.000Z'));
   assert.equal(monday.iso, '2026-11-02');
-  assert.equal(suggestSlot(monday.date), 'M');
   assert.equal(weekKey(monday.date), '2026-11-02');
 });
 
-test('weeks can move past this week and back, including empty weeks', () => {
+test('Jan 1 2027 is Day 1, Foundation, Strength C, 2 rounds', () => {
+  const plan = planForDate('2027-01-01');
+  assert.equal(programDayNumber('2027-01-01'), 1);
+  assert.equal(plan.phase.name, 'Foundation');
+  assert.equal(plan.title, 'Strength C');
+  assert.equal(plan.roundLabel, '2 rounds');
+  const names = sessionExercises(plan).map((ex) => ex.name);
+  assert.deepEqual(names, [
+    'Hip Flow',
+    'Step-up to a low step (whole foot on it)',
+    'Kettlebell deadlift',
+    'Band face pull',
+    'Dumbbell floor press',
+    'Goblet (front-hold) carry',
+    'Side plank',
+  ]);
+});
+
+test('Sunday in the challenge is rest plus the daily walk', () => {
+  const plan = planForDate('2027-01-03');
+  assert.equal(plan.dayNumber, 3);
+  assert.equal(plan.kind, 'sunday');
+  assert.equal(plan.rest, true);
+  assert.match(plan.restCopy, /no workout \(twins\)/);
+  assert.equal(plan.daily.walk, '20-min walk');
+  assert.equal(sessionExercises(plan).length, 0);
+});
+
+test('Tuesday Jan 5 is Foundation cardio with 4 x 3 min hard / 3 min easy', () => {
+  const plan = planForDate('2027-01-05');
+  assert.equal(plan.dayNumber, 5);
+  assert.equal(plan.phase.name, 'Foundation');
+  assert.equal(plan.title, 'Cardio');
+  assert.equal(plan.roundLabel, '4 x (3 min hard / 3 min easy)');
+  const intervals = sessionExercises(plan).find((ex) => ex.id === 'T-4x4');
+  assert.equal(intervals.intervals, 4);
+  assert.equal(intervals.hardMin, 3);
+  assert.equal(intervals.easyMin, 3);
+});
+
+test('Feb 12 is the Reset week', () => {
+  const plan = planForDate('2027-02-12');
+  assert.equal(plan.dayNumber, 43);
+  assert.equal(plan.phase.name, 'Reset week');
+  assert.equal(plan.title, 'Strength C');
+  assert.equal(plan.roundLabel, '2 rounds');
+});
+
+test('Mar 16 is Day 75 taper', () => {
+  const plan = planForDate('2027-03-16');
+  assert.equal(plan.dayNumber, 75);
+  assert.equal(plan.phase.name, 'Taper & retest');
+  assert.equal(plan.title, 'Cardio');
+  assert.match(plan.effort, /Easy 4x4 or retest/);
+  assert.equal(plan.retest, true);
+});
+
+test('weeks can move through the 75 days and Today can return', () => {
   const state = blankState();
-  const today = new Date(2026, 10, 1, 12);
+  const today = new Date(2027, 0, 1, 12);
   const bounds = weekBounds(state, today);
-  assert.equal(bounds.current, '2026-10-26');
-  assert.equal(bounds.latest, shiftWeek('2026-10-26', 8));
-  assert.equal(bounds.earliest, shiftWeek('2026-10-26', -16));
-  assert.equal(shiftWithinBounds('2026-10-26', 1, bounds), '2026-11-02');
-  assert.equal(shiftWithinBounds('2026-10-26', -1, bounds), '2026-10-19');
+  assert.equal(bounds.current, '2026-12-28');
+  assert.ok(bounds.latest >= weekKey(new Date(2027, 2, 16, 12)));
+  assert.equal(shiftWithinBounds('2026-12-28', 1, bounds), '2027-01-04');
+  assert.equal(shiftWithinBounds('2026-12-28', -1, bounds), '2026-12-21');
   assert.equal(shiftWithinBounds(bounds.latest, 1, bounds), bounds.latest);
-  assert.equal(shiftWithinBounds(bounds.earliest, -1, bounds), bounds.earliest);
+  assert.equal(shiftWeek('2027-03-15', 0), '2027-03-15');
 });
 
-test('weeks start Monday and Sunday suggests the hike', () => {
-  assert.equal(weekKey(TODAY), '2026-10-26');
-  assert.equal(suggestSlot(TODAY), 'H');
-  assert.equal(suggestSlot(new Date(2026, 10, 3)), 'A');
-  assert.equal(suggestSlot(new Date(2026, 10, 5)), 'B');
-  assert.equal(suggestSlot(new Date(2026, 10, 4)), 'M');
-  assert.equal(plannedDate('2026-10-26', 'A'), '2026-10-27');
-  assert.equal(plannedDate('2026-10-26', 'B'), '2026-10-29');
-  assert.equal(plannedDate('2026-10-26', 'H'), '2026-10-31');
-});
-
-function finish(state, key, day) {
-  const exercises = {};
-  for (const ex of sessionExercises(day)) {
-    const entry = emptyExerciseLog(ex, '2026-10-01T00:00:00.000Z');
-    entry.done = true;
-    exercises[ex.id] = entry;
-  }
-  state.logs[key] = { updatedAt: '2026-10-01T00:00:00.000Z', date: key.slice(0, 10), notes: '', exercises };
-}
-
-test('a week counts with two pieces, and an open week does not break the streak', () => {
-  const state = blankState('2026-10-01T00:00:00.000Z');
-  const previous = '2026-10-19';
-  finish(state, `${previous}:A`, state.program.days.A);
-  state.logs[`${previous}:H`] = { updatedAt: '2026-10-25T00:00:00.000Z', done: true, miles: '3', minutes: '50', date: '2026-10-25' };
-  assert.equal(weekStatus(state, previous).kept, true);
-  assert.equal(weekStatus(state, '2026-10-26').kept, false);
-  assert.equal(currentStreak(state, TODAY), 1);
-
-  const older = '2026-10-12';
-  finish(state, `${older}:B`, state.program.days.B);
-  state.logs[`${older}:M:2026-10-13`] = finishMobility(state, '2026-10-13');
-  state.logs[`${older}:M:2026-10-14`] = finishMobility(state, '2026-10-14');
-  assert.equal(weekStatus(state, older).M, true);
-  assert.equal(currentStreak(state, TODAY), 2);
-});
-
-function finishMobility(state, date) {
-  const exercises = {};
-  for (const ex of sessionExercises(state.program.days.M)) {
-    exercises[ex.id] = { done: true, note: '', updatedAt: '2026-10-13T00:00:00.000Z' };
-  }
-  return { updatedAt: '2026-10-13T00:00:00.000Z', date, notes: '', exercises };
-}
-
-test('one hip flow does not by itself complete the mobility piece', () => {
-  const state = blankState();
-  state.logs['2026-10-26:M:2026-11-01'] = finishMobility(state, '2026-11-01');
-  assert.equal(weekStatus(state, '2026-10-26').mobilityCount, 1);
-  assert.equal(weekStatus(state, '2026-10-26').M, false);
-});
-
-test('merge keeps both phones and lets the newer program win', () => {
-  const local = blankState('2026-11-01T00:00:00.000Z');
-  local.logs['2026-10-26:A'] = { updatedAt: '2026-11-01T01:00:00.000Z', notes: 'phone', exercises: {} };
-  const remote = blankState('2026-11-01T02:00:00.000Z');
-  remote.checkins['2026-10-26'] = { updatedAt: '2026-11-01T02:00:00.000Z', energy: 4, sleep: 3, motivation: 2, note: '' };
-  remote.program.days.A.sections[0].exercises[0].dose = '4 × 6';
-  remote.program.updatedAt = '2026-11-01T03:00:00.000Z';
-  const merged = mergeState(local, remote);
-  assert.equal(merged.logs['2026-10-26:A'].notes, 'phone');
-  assert.equal(merged.checkins['2026-10-26'].energy, 4);
-  assert.equal(merged.program.days.A.sections[0].exercises[0].dose, '4 × 6');
-  assert.equal(sameContent(merged, remote), false);
-});
-
-test('a custom exercise survives when the other phone has a newer program', () => {
-  const local = blankState('2026-11-01T00:00:00.000Z');
-  local.program.updatedAt = '2026-11-01T01:00:00.000Z';
-  local.program.days.A.sections.push({
-    title: 'Yours',
-    exercises: [{ id: 'custom-9', name: 'Step-up', equip: 'Box', dose: '3×10', sets: 3, log: 'load', cue: '' }],
-  });
-  const remote = blankState('2026-11-01T00:00:00.000Z');
-  remote.program.updatedAt = '2026-11-01T05:00:00.000Z';
-  remote.program.days.A.sections[0].exercises[0].dose = '4 × 6';
-  const merged = mergeState(local, remote);
-  assert.equal(merged.program.days.A.sections[0].exercises[0].dose, '4 × 6');
-  const yours = merged.program.days.A.sections.find((section) => section.title === 'Yours');
-  assert.equal(yours.exercises[0].name, 'Step-up');
-});
-
-test('newer log for the same session wins', () => {
-  const older = blankState('2026-11-01T00:00:00.000Z');
-  older.logs['2026-10-26:H'] = { updatedAt: '2026-11-01T01:00:00.000Z', miles: '2', done: true };
-  const newer = blankState('2026-11-01T00:00:00.000Z');
-  newer.logs['2026-10-26:H'] = { updatedAt: '2026-11-01T05:00:00.000Z', miles: '4.5', done: true };
-  const merged = mergeState(older, newer);
-  assert.equal(merged.logs['2026-10-26:H'].miles, '4.5');
-});
-
-test('legacy localStorage moves matching lifts forward and keeps the rest', () => {
-  const map = {
-    'log:wk1:A:A-l1': JSON.stringify({ set1: '8', set2: '8 @ 32lb', completed: true, notes: 'solid' }),
-    'log:wk1:A:A-l5': JSON.stringify({ set1: '12', completed: true }),
-    'sess-note:wk1:A': 'felt good',
-    'prog:prog-goblet:wk1': '8',
-    'program-v1': JSON.stringify({
-      A: { sections: [{ title: 'LOWER', exercises: [
-        { id: 'A-l1', name: 'Goblet Squat' },
-        { id: 'custom-9', name: 'Step-up', equip: 'Box', reps: ['2×8', '3×10'], cue: 'Drive up' },
-      ] }] },
-    }),
+test('old weekly saves migrate without dropping check-ins', () => {
+  const old = {
+    version: 2,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    program: { updatedAt: '', days: { A: { sections: [] }, B: { sections: [] }, M: { sections: [] } } },
+    logs: { '2026-10-26:H': { done: true, miles: '2.5', updatedAt: '2026-11-01T00:00:00.000Z' } },
+    checkins: { '2026-10-26': { energy: 4, updatedAt: '2026-11-01T00:00:00.000Z' } },
+    carried: {},
+    archive: null,
+    migratedFrom: 'none',
   };
-  const state = migrateLegacy(blankState('2026-01-01T00:00:00.000Z'), map);
-  assert.equal(state.migratedFrom, 'local-v1');
-  assert.equal(state.carried['A-goblet'].length, 1);
-  assert.equal(state.carried['A-goblet'][0].date, '2026-05-19');
-  assert.equal(state.carried['A-goblet'][0].done, true);
-  assert.equal(state.archive.sessions.length, 1);
-  assert.equal(state.archive.sessions[0].notes, 'felt good');
-  assert.equal(state.archive.sessions[0].exercises.some((ex) => ex.id === 'A-l5'), true);
-  assert.equal(state.archive.progress[0].name, 'Goblet Squat');
-  const yours = state.program.days.A.sections.find((s) => s.title === 'Yours');
-  assert.equal(yours.exercises[0].name, 'Step-up');
-  assert.equal(yours.exercises[0].dose, '3×10');
-  assert.equal(isSessionDone(state.program.days.A, state.logs['2026-05-18:A']), false);
-  const points = loadPoints(state, 'A-goblet');
-  assert.equal(points.length, 1);
-  assert.equal(points[0].lb, 32);
-  assert.equal(points[0].date, '2026-05-19');
+  const next = sanitizeState(old);
+  assert.equal(next.version, 3);
+  assert.equal(next.program.id, '75-day-faithful');
+  assert.equal(next.checkins['2026-10-26'].energy, 4);
+  assert.equal(next.archive.previousLogs['2026-10-26:H'].miles, '2.5');
 });
 
-test('check-in points ignore values outside 1 to 5', () => {
-  const state = blankState();
-  state.checkins['2026-10-26'] = { energy: 4, sleep: 9, motivation: 1 };
-  const [point] = checkinPoints(state, ['2026-10-26']);
-  assert.deepEqual(point, { week: '2026-10-26', energy: 4, sleep: null, motivation: 1 });
+test('merge keeps walk and protein from both phones', () => {
+  const local = blankState('2027-01-01T00:00:00.000Z');
+  local.logs['2027-01-01'] = { date: '2027-01-01', walk: true, protein: false, notes: '', exercises: {}, updatedAt: '2027-01-01T12:00:00.000Z' };
+  const remote = blankState('2027-01-01T00:00:00.000Z');
+  remote.logs['2027-01-02'] = { date: '2027-01-02', walk: true, protein: true, notes: '', exercises: {}, updatedAt: '2027-01-02T12:00:00.000Z' };
+  const merged = mergeState(local, remote);
+  assert.equal(merged.logs['2027-01-01'].walk, true);
+  assert.equal(merged.logs['2027-01-02'].protein, true);
 });
 
-test('sanitize rejects the old document shape', () => {
-  assert.equal(sanitizeState({ version: 1, logs: {} }), null);
-});
-
-test('earliest week reaches migrated sessions', () => {
-  const state = migrateLegacy(blankState(), {
-    'log:wk2:B:B-p2': JSON.stringify({ set1: '10', completed: false }),
-  });
-  assert.equal(state.carried['A-row'][0].date, '2026-05-28');
-  assert.equal(earliestWeek(state, TODAY), '2026-05-25');
+test('strength days show the hip and shoe limits from the plan', () => {
+  const plan = planForDate('2027-01-01');
+  assert.ok(plan.limits.some((line) => line.includes('pain-free range')));
+  assert.ok(plan.limits.some((line) => line.includes('Brooks with the met pad')));
+  assert.ok(plan.limits.some((line) => line.includes('No breath holding')));
+  assert.ok(plan.limits.some((line) => line.includes('no machines')));
+  assert.ok(plan.limits.some((line) => line.includes('drop one round')));
 });

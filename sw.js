@@ -1,5 +1,5 @@
-const CACHE = 'training-shell-v4';
-const ASSETS = ['/', '/index.html', '/app.js', '/app.js?v=4', '/lib/model.js', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+const CACHE = 'training-shell-v5';
+const ASSETS = ['/', '/index.html', '/app.js', '/app.js?v=5', '/lib/model.js', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));

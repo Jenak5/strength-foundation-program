@@ -35,23 +35,24 @@ test('the log syncs without a passcode and rejects stale writes', async () => {
   assert.equal(empty.json.state, null);
 
   const state = blankState('2026-11-01T00:00:00.000Z');
-  state.logs['2026-10-26:H'] = {
-    updatedAt: '2026-11-01T00:00:00.000Z',
-    done: true,
-    miles: '2.5',
-    minutes: '40',
-    note: 'leaves',
-    date: '2026-11-01',
+  state.logs['2027-01-01'] = {
+    updatedAt: '2027-01-01T00:00:00.000Z',
+    walk: true,
+    protein: true,
+    notes: 'day 1',
+    date: '2027-01-01',
+    exercises: {},
   };
   const saved = await api('PUT', { body: { baseRevision: null, state } });
   assert.equal(saved.status, 200);
   assert.ok(saved.json.revision);
 
   const again = await api('GET');
-  assert.equal(again.json.state.logs['2026-10-26:H'].miles, '2.5');
+  assert.equal(again.json.state.logs['2027-01-01'].walk, true);
+  assert.equal(again.json.state.program.id, '75-day-faithful');
   assert.equal(again.json.revision, saved.json.revision);
 
   const stale = await api('PUT', { body: { baseRevision: 'not-the-revision', state } });
   assert.equal(stale.status, 409);
-  assert.equal(stale.json.state.logs['2026-10-26:H'].note, 'leaves');
+  assert.equal(stale.json.state.logs['2027-01-01'].notes, 'day 1');
 });
