@@ -1,7 +1,7 @@
 {
   "name": "Training",
   "short_name": "Training",
-  "description": "75 Day Faithful: daily walk and protein, weekday training, Saturday and Sunday rest.",
+  "description": "Strength A, cardio, Strength B, mobility and balance, and Strength C.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

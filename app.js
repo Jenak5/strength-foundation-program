@@ -20,20 +20,18 @@ import {
   nowIso,
   parseISO,
   planForDate,
-  programDayNumber,
   RETEST_COPY,
   sameContent,
   sanitizeState,
   sessionDoneCount,
-  sessionExercises,
   shiftWithinBounds,
   weekBounds,
   weekDates,
   weekKey,
   weekdayShort,
   CHART_LIFTS,
-  DAILY_PROTEIN,
-  DAILY_WALK,
+  checkinPoints,
+  recentWeeks,
 } from '/lib/model.js';
 
 const LOCAL_KEY = 'sfp-state-v2';
@@ -274,7 +272,7 @@ function dayStrip() {
   return `<div class="days">${days.map((iso) => {
     const plan = planForDate(iso);
     const progress = dayProgress(state, iso);
-    const met = progress.walk && progress.protein && (plan.rest || progress.sessionDone);
+    const met = !plan.rest && progress.sessionDone;
     return `
       <button type="button" data-action="pick-day" data-date="${iso}" class="${iso === selected ? 'on' : ''} ${met ? 'met' : ''}">
         ${esc(weekdayShort(iso))}<small>${iso.slice(-2)}</small>
@@ -285,19 +283,16 @@ function dayStrip() {
 function renderToday() {
   const iso = selectedDate();
   const plan = planForDate(iso);
-  const dayNumber = plan.dayNumber;
-  const heading = dayNumber ? `Day ${dayNumber} of 75` : plan.title;
-  const phaseName = plan.phase ? plan.phase.name : '';
   return `
     <header>
       <div class="top-row">
         <div>
-          <p class="eyebrow">75 Day Faithful</p>
-          <h1>${esc(heading)}</h1>
+          <p class="eyebrow">For Jena</p>
+          <h1>${esc(plan.title)}</h1>
         </div>
         <button class="sync" type="button" data-sync data-action="sync">${esc(syncLabel())}</button>
       </div>
-      <p class="encourage">${esc(hello())}. ${esc(formatPretty(iso))}${phaseName ? ` · ${esc(phaseName)}` : ''}</p>
+      <p class="encourage">${esc(hello())}. ${esc(formatPretty(iso))}${plan.phaseLabel ? ` · ${esc(plan.phaseLabel)}` : ''}</p>
       ${weekSwitcher()}
       ${dayStrip()}
     </header>
@@ -310,12 +305,12 @@ function renderDay(iso) {
   const log = state.logs[iso] || blankDayLog(iso);
   const count = sessionDoneCount(plan, log);
   const banner = !plan.rest && count.total && count.done === count.total
-    ? `<div class="banner"><strong>That’s the session.</strong> ${count.total} moves logged. Walk and protein still count today.</div>`
+    ? `<div class="banner"><strong>That’s the session.</strong> ${count.total} moves logged. You can leave it here.</div>`
     : '';
   return `
     ${banner}
     <section class="card">
-      <p class="kicker">${esc(plan.weekday)}${plan.phase ? ` · ${esc(plan.phase.name)}` : ''}</p>
+      <p class="kicker">${esc(plan.weekday)}${plan.phaseLabel ? ` · ${esc(plan.phaseLabel)}` : ''}</p>
       <h2>${esc(plan.title)}</h2>
       ${plan.subtitle ? `<p class="dose">${esc(plan.subtitle)}</p>` : ''}
       ${plan.minutes ? `<p class="equip">${esc(plan.minutes)}</p>` : ''}
@@ -324,7 +319,6 @@ function renderDay(iso) {
       ${plan.rest ? `<p class="cue">${esc(plan.restCopy)}</p>` : ''}
       ${plan.retest ? `<p class="cue">${esc(RETEST_COPY)}</p>` : ''}
     </section>
-    ${renderDaily(iso, plan, log)}
     ${plan.sections.map((section) => `
       <div class="section-head"><p class="kicker">${esc(section.title)}</p></div>
       ${section.exercises.map((ex) => renderExercise(iso, ex)).join('')}
@@ -335,24 +329,6 @@ function renderDay(iso) {
         ${plan.limits.map((line) => `<p>${esc(line)}</p>`).join('')}
       </section>` : ''}
     ${renderNotes(iso)}
-  `;
-}
-
-function renderDaily(iso, plan, log) {
-  return `
-    <section class="card ${log.walk && log.protein ? 'done' : ''}">
-      <p class="kicker">Every day</p>
-      <button class="checkoff ${log.walk ? 'on' : ''}" type="button" data-action="toggle-walk">
-        <strong>${esc(plan.daily.walk)}</strong>
-        <span>${log.walk ? 'Checked off' : 'Tap when the walk is done'}</span>
-      </button>
-      <button class="checkoff ${log.protein ? 'on' : ''}" type="button" data-action="toggle-protein">
-        <strong>${esc(plan.daily.protein)}</strong>
-        <span>${log.protein ? 'Checked off' : 'Tap when protein is in'}</span>
-      </button>
-      <p class="fine">${esc(plan.daily.walkCopy)}</p>
-      <p class="fine">${esc(plan.daily.proteinCopy)}</p>
-    </section>
   `;
 }
 
@@ -459,17 +435,16 @@ function renderWeek() {
       <button class="sync" type="button" data-sync data-action="sync">${esc(syncLabel())}</button>
     </header>
     ${weekSwitcher()}
-    <p class="pieces">${streak ? `${streak} walk day${streak === 1 ? '' : 's'} in a row.` : 'Walk and protein count every day, including Saturday and Sunday.'}</p>
+    <p class="pieces">${streak ? `${streak} week${streak === 1 ? '' : 's'} in a row.` : 'Monday to Friday are the training days. Saturday and Sunday have no planned workout.'}</p>
     <div class="rows">
       ${days.map((iso) => {
         const plan = planForDate(iso);
         const progress = dayProgress(state, iso);
-        const met = progress.walk && progress.protein;
-        const dayLabel = plan.dayNumber ? `Day ${plan.dayNumber}` : formatShort(iso);
+        const met = !plan.rest && progress.sessionDone;
         return `
           <button class="row ${met ? 'met' : ''}" type="button" data-action="open-day" data-date="${iso}">
-            <span><b>${esc(plan.weekday)} · ${esc(plan.title)}</b><span>${esc(dayLabel)}${plan.phase ? ` · ${esc(plan.phase.name)}` : ''}${plan.roundLabel ? ` · ${esc(plan.roundLabel)}` : ''}</span></span>
-            <span class="pill">${progress.walk ? 'Walk' : 'Open'}</span>
+            <span><b>${esc(plan.weekday)} · ${esc(plan.title)}</b><span>${esc(formatShort(iso))}${plan.phaseLabel ? ` · ${esc(plan.phaseLabel)}` : ''}${plan.roundLabel ? ` · ${esc(plan.roundLabel)}` : ''}</span></span>
+            <span class="pill">${plan.rest ? 'Rest' : met ? 'In' : 'Open'}</span>
           </button>`;
       }).join('')}
     </div>
@@ -509,11 +484,10 @@ function renderCheckin() {
 
 function renderProgress() {
   const todayIso = isoDate(today());
-  const dayNumber = programDayNumber(todayIso);
   const plan = planForDate(todayIso);
-  const logs = Object.entries(state.logs || {}).filter(([key]) => /^\d{4}-\d{2}-\d{2}$/.test(key));
-  const walks = logs.filter(([, log]) => log.walk).length;
-  const proteins = logs.filter(([, log]) => log.protein).length;
+  const streak = currentStreak(state, today());
+  const weeks = recentWeeks(today(), 8);
+  const checks = checkinPoints(state, weeks);
   const lifts = CHART_LIFTS.map((lift) => ({ ...lift, points: loadPoints(state, lift.id) })).filter((lift) => lift.points.length);
   return `
     <header class="top-row">
@@ -524,14 +498,13 @@ function renderProgress() {
       <button class="sync" type="button" data-sync data-action="sync">${esc(syncLabel())}</button>
     </header>
     <section class="hero">
-      <p class="streak">${dayNumber || '—'}</p>
-      <p>${dayNumber ? `Day ${dayNumber} of 75` : 'Outside the 75 days'}</p>
-      <p class="cue">${plan.phase ? `${esc(plan.phase.name)}. ` : ''}${walks} walk check-off${walks === 1 ? '' : 's'} and ${proteins} protein check-off${proteins === 1 ? '' : 's'} saved.</p>
+      <p class="streak">${streak}</p>
+      <p>${streak === 1 ? 'week in a row' : 'weeks in a row'}</p>
+      <p class="cue">${plan.phaseLabel ? `${esc(plan.phaseLabel)}. ` : ''}A week counts when two training sessions are logged.</p>
     </section>
-    <section class="card">
-      <p class="kicker">Daily checks</p>
-      <p>${esc(DAILY_WALK)}</p>
-      <p style="margin-top:8px">${esc(DAILY_PROTEIN)}</p>
+    <section class="card chart-card">
+      <p class="kicker">Energy, sleep, motivation</p>
+      ${checks.some((row) => row.energy || row.sleep || row.motivation) ? lineChart(checks) : '<p class="empty">Check in for a week or two and this line will start to mean something.</p>'}
     </section>
     <section class="card chart-card">
       <p class="kicker">Loads</p>
@@ -540,6 +513,42 @@ function renderProgress() {
     ${renderArchive()}
     ${renderAbout()}
   `;
+}
+
+function lineChart(points) {
+  const width = 320;
+  const height = 150;
+  const left = 22;
+  const right = 8;
+  const top = 10;
+  const bottom = 22;
+  const innerW = width - left - right;
+  const innerH = height - top - bottom;
+  const x = (i) => left + (points.length === 1 ? innerW / 2 : (innerW * i) / (points.length - 1));
+  const y = (v) => top + ((5 - v) / 4) * innerH;
+  const colors = { energy: '#9a4e24', sleep: '#1f4d3a', motivation: '#2f5f86' };
+  let grid = '';
+  for (let tick = 1; tick <= 5; tick += 1) {
+    grid += `<line x1="${left}" y1="${y(tick)}" x2="${width - right}" y2="${y(tick)}" stroke="#eadfcd" stroke-width="1"/>`;
+  }
+  let paths = '';
+  for (const key of ['sleep', 'energy', 'motivation']) {
+    let d = '';
+    let drawing = false;
+    points.forEach((point, index) => {
+      if (point[key] == null) { drawing = false; return; }
+      d += `${drawing ? 'L' : 'M'}${x(index).toFixed(1)} ${y(point[key]).toFixed(1)} `;
+      drawing = true;
+    });
+    paths += `<path d="${d}" fill="none" stroke="${colors[key]}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    points.forEach((point, index) => {
+      if (point[key] == null) return;
+      paths += `<circle cx="${x(index).toFixed(1)}" cy="${y(point[key]).toFixed(1)}" r="3.2" fill="${colors[key]}"/>`;
+    });
+  }
+  const labels = `<text x="${x(0)}" y="${height - 4}" font-size="11" fill="#8a8174">${esc(formatShort(points[0].week))}</text>
+    <text x="${x(points.length - 1)}" y="${height - 4}" font-size="11" fill="#8a8174" text-anchor="end">${esc(formatShort(points[points.length - 1].week))}</text>`;
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Check-in chart">${grid}${paths}${labels}</svg>`;
 }
 
 function barChart(rows, unit = 'lb') {
@@ -559,7 +568,7 @@ function renderArchive() {
   return `
     <details class="archive card">
       <summary>Earlier program · kept on this log</summary>
-      <p class="cue">The weekly Strength Foundation log is stored here. The 75 Day Faithful sessions start fresh.</p>
+      <p class="cue">The earlier weekly log is stored here. Current sessions stay on this training plan.</p>
     </details>
   `;
 }
@@ -581,8 +590,8 @@ function renderAbout() {
       <p style="margin-top:8px"><b>Wed</b> — Strength B: lunge, single leg, pull, press, anti-rotation, carry</p>
       <p style="margin-top:8px"><b>Thu</b> — Mobility + Balance: Hip Flow + balance work</p>
       <p style="margin-top:8px"><b>Fri</b> — Strength C: step-up, hinge, push, pull, carry, core</p>
-      <p style="margin-top:8px"><b>Sat</b> — no planned workout. A hike counts as the walk.</p>
-      <p style="margin-top:8px"><b>Sun</b> — no workout (twins). Walk and protein only.</p>
+      <p style="margin-top:8px"><b>Sat</b> — no planned workout.</p>
+      <p style="margin-top:8px"><b>Sun</b> — no workout (twins).</p>
     </section>
     <section class="card">
       <p class="kicker">On your phones</p>
@@ -679,14 +688,6 @@ function onClick(event) {
     if (action === 'open-day') UI.view = 'today';
     render();
     if (action === 'open-day') window.scrollTo(0, 0);
-    return;
-  }
-  if (action === 'toggle-walk' || action === 'toggle-protein') {
-    const log = ensureDay(selectedDate());
-    if (action === 'toggle-walk') log.walk = !log.walk;
-    else log.protein = !log.protein;
-    log.updatedAt = nowIso();
-    touch(true);
     return;
   }
   if (action === 'toggle-done') {
